@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Adivina adivinador</title>
+<meta name="claude:search" content="Puzzle online de piezas desordenadas para el amigo invisible. Tocas dos piezas para intercambiarlas hasta reconstruir la imagen final, un emoji de apretón de manos. Es un rompecabezas sencillo con contador de movimientos y tres niveles de dificultad.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  --bg:#fbf4ea; --card:#fffdf9; --ink:#2b2118; --muted:#7a6a5a;
+  --accent:#c8382e; --accent-ink:#fff; --line:#e6d9c6; --sel:#2f7d5b;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#1b1511; --card:#261e18; --ink:#f5ebdd; --muted:#b4a38f;
+    --accent:#e2574c; --accent-ink:#1b1511; --line:#3d3228; --sel:#58c08f;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#1b1511; --card:#261e18; --ink:#f5ebdd; --muted:#b4a38f;
+  --accent:#e2574c; --accent-ink:#1b1511; --line:#3d3228; --sel:#58c08f;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Georgia,"Times New Roman",serif;min-height:100vh;display:flex;justify-content:center;padding:20px 16px}
+main{width:100%;max-width:460px;text-align:center}
+h1{font-size:1.8rem;margin:.2em 0 .1em;letter-spacing:-.01em}
+p.sub{margin:0 0 18px;color:var(--muted);font-family:system-ui,sans-serif;font-size:.95rem}
+.bar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:14px;font-family:system-ui,sans-serif}
+button.lvl,button.act{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;border-radius:999px;font-size:.9rem;cursor:pointer}
+button.lvl[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.stat{font-family:system-ui,sans-serif;color:var(--muted);font-size:.9rem;margin:0 0 12px}
+#board{display:grid;gap:2px;background:var(--line);padding:3px;border-radius:14px;width:100%;aspect-ratio:1;touch-action:manipulation}
+#board button{padding:0;border:0;background:none;cursor:pointer;border-radius:4px;overflow:hidden;display:block;min-width:0;min-height:0}
+#board canvas{width:100%;height:100%;display:block}
+#board button.sel{outline:4px solid var(--sel);outline-offset:-4px}
+#win{display:none;margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+#win.show{display:block}
+#win h2{margin:0 0 6px;font-size:1.4rem}
+#win p{margin:0;color:var(--muted);font-family:system-ui,sans-serif}
+</style>
+</head>
+<body>
+<main>
+  <h1>Adivina adivinador</h1>
+  <p class="sub">Toca dos piezas para intercambiarlas y arma la imagen.</p>
+  <div class="bar" role="group" aria-label="Dificultad">
+    <button class="lvl" data-n="7" aria-pressed="true">Difícil 7×7</button>
+    <button class="lvl" data-n="10" aria-pressed="false">Experto 10×10</button>
+  </div>
+  <p class="stat">Movimientos: <strong id="moves">0</strong></p>
+  <div id="board"></div>
+  <div id="win" role="status">
+    <h2>¡Lo lograste! 🤝</h2>
+    <p>Ya puedes ir a buscar a tu amigo invisible: ¡un apretón de manos para quien te regaló esto!</p>
+  </div>
+  <div class="bar" style="margin-top:16px"><button class="act" id="again">Volver a mezclar</button></div>
+</main>
+<script>
+(function(){
+  var SIZE = 600;
+  var master = document.createElement('canvas');
+  master.width = master.height = SIZE;
+  function drawMaster(){
+    var c = master.getContext('2d');
+    var g = c.createLinearGradient(0,0,SIZE,SIZE);
+    g.addColorStop(0,'#ffe9a8'); g.addColorStop(1,'#ffb88a');
+    c.fillStyle = g; c.fillRect(0,0,SIZE,SIZE);
+    c.font = '400px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('\u{1F91D}', SIZE/2, SIZE/2 + 20);
+  }
+  drawMaster();
+
+  var boardEl = document.getElementById('board');
+  var movesEl = document.getElementById('moves');
+  var winEl = document.getElementById('win');
+  var n = 7, order = [], selected = -1, moves = 0, done = false;
+
+  function shuffle(){
+    var a = [], i, j, t;
+    for(i=0;i<n*n;i++) a.push(i);
+    do {
+      for(i=a.length-1;i>0;i--){ j=Math.floor(Math.random()*(i+1)); t=a[i]; a[i]=a[j]; a[j]=t; }
+    } while(isSolved(a));
+    return a;
+  }
+  function isSolved(a){ for(var i=0;i<a.length;i++) if(a[i]!==i) return false; return true; }
+
+  function render(){
+    boardEl.innerHTML = '';
+    boardEl.style.gridTemplateColumns = 'repeat(' + n + ',1fr)';
+    boardEl.style.gridTemplateRows = 'repeat(' + n + ',1fr)';
+    var tile = SIZE / n;
+    order.forEach(function(piece, pos){
+      var b = document.createElement('button');
+      b.setAttribute('aria-label','Pieza ' + (pos+1));
+      if(pos === selected) b.className = 'sel';
+      var cv = document.createElement('canvas');
+      cv.width = cv.height = tile;
+      var sx = (piece % n) * tile, sy = Math.floor(piece / n) * tile;
+      cv.getContext('2d').drawImage(master, sx, sy, tile, tile, 0, 0, tile, tile);
+      b.appendChild(cv);
+      b.addEventListener('click', function(){ pick(pos); });
+      boardEl.appendChild(b);
+    });
+  }
+
+  function pick(pos){
+    if(done) return;
+    if(selected === -1){ selected = pos; }
+    else if(selected === pos){ selected = -1; }
+    else {
+      var t = order[selected]; order[selected] = order[pos]; order[pos] = t;
+      selected = -1; moves++;
+      movesEl.textContent = moves;
+      if(isSolved(order)){ done = true; winEl.className = 'show'; }
+    }
+    render();
+  }
+
+  function start(){
+    order = shuffle(); selected = -1; moves = 0; done = false;
+    movesEl.textContent = 0; winEl.className = '';
+    render();
+  }
+
+  document.querySelectorAll('button.lvl').forEach(function(b){
+    b.addEventListener('click', function(){
+      n = parseInt(b.getAttribute('data-n'), 10);
+      document.querySelectorAll('button.lvl').forEach(function(x){ x.setAttribute('aria-pressed', x===b ? 'true':'false'); });
+      start();
+    });
+  });
+  document.getElementById('again').addEventListener('click', start);
+  start();
+})();
+</script>
+</body>
+</html>
